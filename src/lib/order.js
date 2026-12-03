@@ -1,7 +1,14 @@
 import { ORDERS_ENDPOINT } from './backend';
+import { CURRENCY_ENDPOINT, formatRate, formatRateDate } from './currency';
 
-// Formato de moneda dominicana con separadores apropiados para cada idioma.
-export const fmt = (n, locale = 'es') => 'RD$' + Number(n).toLocaleString(locale === 'en' ? 'en-US' : 'es-DO');
+export function fmt(amount, locale = 'es', quote = null) {
+  const regionalLocale = locale === 'en' ? 'en-US' : 'es-DO';
+  if (!quote) return 'RD$' + Number(amount).toLocaleString(regionalLocale);
+  return 'US$' + (Number(amount) / quote.rate).toLocaleString(regionalLocale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
 
 // Etiquetas legibles para el pedido
 export const methodLabel = (method, zone) => {
@@ -21,22 +28,25 @@ const WA_NUMBER = import.meta.env.VITE_WHATSAPP_NUMBER || '';
  * carrito. Los errores de red conservan WhatsApp como respaldo.
  */
 export async function submitOrder(payload) {
+  const inDollars = payload.currency === 'USD';
+  const endpoint = inDollars ? CURRENCY_ENDPOINT : ENDPOINT;
   const fallbackId = 'CW-' + Math.floor(1000 + Math.random() * 9000);
-  if (!ENDPOINT) return { ok: false, orderId: fallbackId, offline: true };
+  if (!endpoint) return { ok: false, orderId: fallbackId, offline: true };
   try {
-    const res = await fetch(ENDPOINT, {
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
     if (data && data.ok && data.orderId) return { ...data, ok: true };
+    if (inDollars && data?.errorCode) return { ...data, ok: false };
     if (data && data.error) return { ok: false, orderId: null, error: data.error };
-    return { ok: false, orderId: fallbackId, offline: true };
   } catch (err) {
     console.error('Error enviando pedido:', err);
-    return { ok: false, orderId: fallbackId, offline: true };
   }
+  if (inDollars) return { ok: false, errorCode: 'order_unavailable' };
+  return { ok: false, orderId: fallbackId, offline: true };
 }
 
 /** Construye el enlace wa.me con el resumen del pedido pre-armado. */
@@ -44,6 +54,8 @@ export function buildWhatsAppLink(order) {
   if (!WA_NUMBER) return null;
   const isEnglish = order.locale === 'en';
   const itemLabel = isEnglish ? 'Order' : 'Pedido';
+  const quote = order.currency === 'USD' ? order.exchangeRate : null;
+  const price = (amount) => fmt(amount, order.locale, quote);
   const lines = [
     `🍮 *${isEnglish ? 'New order' : 'Nuevo pedido'} ${order.orderId}* — Cokoa`,
     '',
@@ -51,14 +63,15 @@ export function buildWhatsAppLink(order) {
     `*${isEnglish ? 'Phone' : 'Teléfono'}:* ${order.phone}`,
     '',
     `*${itemLabel}:*`,
-    ...order.items.map((i) => `• ${i.qty}× ${i.name} — ${fmt(i.price * i.qty, order.locale)}`),
+    ...order.items.map((i) => `• ${i.qty}× ${i.name} — ${price(i.price * i.qty)}`),
     '',
-    `Subtotal: ${fmt(order.subtotal, order.locale)}`,
+    `Subtotal: ${price(order.subtotal)}`,
     `${order.deliveryRowLabel}: ${order.deliveryFeeLabel}`,
-    `*Total: ${fmt(order.total, order.locale)}*`,
+    `*Total: ${price(order.total)}*`,
     '',
     `*${isEnglish ? 'Delivery' : 'Entrega'}:* ${order.methodLabel || methodLabel(order.method, order.zone)}`,
   ];
+  if (quote) lines.push(`${isEnglish ? 'BCRD purchase rate' : 'Tasa de compra del BCRD'}: ${formatRate(quote, order.locale)} (${formatRateDate(quote, order.locale)})`);
   if (order.method === 'delivery' && order.address) lines.push(`*${isEnglish ? 'Address' : 'Dirección'}:* ${order.address}`);
   if (order.date) lines.push(`*${isEnglish ? 'Date' : 'Fecha'}:* ${order.date}`);
   lines.push(`*${isEnglish ? 'Payment' : 'Pago'}:* ${paymentLabel(order.payment, order.locale)}`);

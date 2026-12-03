@@ -104,6 +104,10 @@ Abre http://localhost:5173, agrega productos, completa el checkout y confirma. V
 
 > Si cambias una variable de entorno en Netlify, haz **Retry deploy** para que tome efecto (las variables `VITE_*` se inyectan en build, no en runtime).
 
+El selector RD$/US$ usa la tasa de compra publicada por el Banco Central de la República Dominicana. La función `currency` de Netlify consulta la fuente pública y guarda la respuesta hasta 15 minutos. Al confirmar un pedido en USD, valida la cotización y pide confirmar de nuevo si cambió.
+
+La hoja de pedidos conserva subtotal, delivery y total en pesos dominicanos. En los pedidos USD, la columna Forma de pago indica el total en dólares y la tasa aplicada. Apps Script envía las confirmaciones en la moneda elegida desde el despliegue empresarial existente.
+
 ---
 
 ## Cómo funciona el flujo de un pedido

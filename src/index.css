@@ -574,6 +574,30 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--dorado); outlin
 }
 
 .catalog-section { padding: 88px 48px 74px; scroll-margin-top: 80px; }
+.catalog-currency { padding: 20px; text-align: center; background: var(--crema-claro); }
+#catalogo { scroll-margin-top: 94px; }
+.currency-selector { font-size: 13px; color: var(--texto-suave); }
+.currency-options { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.currency-options span { margin-right: 4px; font-weight: 600; }
+.currency-options button {
+  min-width: 50px;
+  padding: 5px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  border-radius: 16px;
+  border: 1px solid var(--borde);
+  background: transparent;
+  color: var(--chocolate);
+  cursor: pointer;
+}
+.currency-options button[aria-pressed="true"] { background: var(--chocolate); color: var(--crema-claro); border-color: var(--chocolate); }
+.currency-options button:disabled { opacity: 0.5; cursor: not-allowed; }
+.currency-rate:not(:empty) { margin-top: 6px; }
+.currency-rate a { color: var(--texto); text-decoration: underline; }
+.cart-foot .currency-selector, .checkout .currency-selector { margin: 12px 0; text-align: left; }
+.drawer .currency-options { justify-content: flex-start; }
+.order-error { margin: 8px 0; color: #8E322C; font-size: 13px; }
 .catalog-section-alt { background: #E7D7B8; border-top: 1px solid #DCC9A2; border-bottom: 1px solid #DCC9A2; }
 .catalog-header { text-align: center; max-width: 760px; margin: 0 auto; }
 .catalog-lede {

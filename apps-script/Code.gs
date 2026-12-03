@@ -117,14 +117,18 @@ function doGet(e) {
       deliveryZones: readDeliveryZones_(true),
     });
   }
-  return jsonResponse_({ ok: true, service: 'Cokoa Pedidos', status: 'activo' });
+  return jsonResponse_({ ok: true, service: 'Cokoa Pedidos', status: 'activo', supportsUsd: true });
 }
 
 function handlePedido_(data) {
+  const quote = getOrderExchangeRate_(data);
+  if (data.currency === 'USD' && !quote) {
+    return jsonResponse_({ ok: false, error: data.locale === 'en' ? 'The USD rate is unavailable.' : 'La tasa USD no está disponible.' });
+  }
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const delivery = applyDeliveryRules_(data);
+    const delivery = applyDeliveryRules_(data, quote);
     if (!delivery.ok) return jsonResponse_({ ok: false, error: delivery.error });
 
     const reservation = prepareStockReservation_(data.items || [], data.locale);
@@ -152,7 +156,9 @@ function handlePedido_(data) {
       data.zone || '',
       data.address || '',
       data.date || '',
-      data.payment || '',
+      quote
+        ? (data.payment || '') + ' · ' + fmtOrder_(data.total, quote, 'es') + ' · ' + exchangeRateNote_(quote, 'es')
+        : (data.payment || ''),
       data.notes || '',
     ]);
 
@@ -601,7 +607,7 @@ function readDeliveryZones_(includeInactive) {
     .sort(function (a, b) { return a.order - b.order; });
 }
 
-function applyDeliveryRules_(data) {
+function applyDeliveryRules_(data, quote) {
   const subtotal = Math.max(0, Number(data.subtotal) || 0);
   const english = data.locale === 'en';
   if (data.method === 'pickup') {
@@ -633,7 +639,9 @@ function applyDeliveryRules_(data) {
   data.zone = zoneName;
   data.methodLabel = 'Delivery (' + zoneName + ')';
   data.deliveryFee = zone.quoteOnly ? 0 : zone.fee;
-  data.deliveryFeeLabel = zone.quoteOnly ? (english ? 'Rate upon request' : 'Por cotizar') : fmtRD_(zone.fee);
+  data.deliveryFeeLabel = zone.quoteOnly
+    ? (english ? 'Rate upon request' : 'Por cotizar')
+    : fmtOrder_(zone.fee, quote, data.locale);
   data.total = subtotal + data.deliveryFee;
   return { ok: true };
 }
@@ -692,13 +700,35 @@ function fmtRD_(number) {
   return 'RD$' + Number(number || 0).toLocaleString('es-DO');
 }
 
+function getOrderExchangeRate_(data) {
+  const quote = data.exchangeRate;
+  if (data.currency !== 'USD' || !quote || !Number.isFinite(quote.rate) || quote.rate <= 0) return null;
+  return /^\d{4}-\d{2}-\d{2}$/.test(quote.date) ? quote : null;
+}
+
+function fmtOrder_(number, quote, locale) {
+  if (!quote) return fmtRD_(number);
+  return 'US$' + (Number(number || 0) / quote.rate).toLocaleString(locale === 'en' ? 'en-US' : 'es-DO', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function exchangeRateNote_(quote, locale) {
+  const english = locale === 'en';
+  const rate = quote.rate.toLocaleString(english ? 'en-US' : 'es-DO', { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+  return (english ? 'BCRD purchase rate' : 'Tasa de compra del BCRD') + ': US$1 = RD$' + rate + ' (' + quote.date + ')';
+}
+
 function orderSummaryHtml_(orderId, data, locale) {
   const english = locale === 'en';
+  const quote = getOrderExchangeRate_(data);
+  const price = function (amount) { return fmtOrder_(amount, quote, locale); };
   const rows = (data.items || [])
     .map(function (item) {
       const itemName = english ? (item.nameEn || item.name) : (item.nameEs || item.name);
       return '<tr><td style="padding:6px 12px;">' + item.qty + '× ' + itemName +
-        '</td><td style="padding:6px 12px; text-align:right;">' + fmtRD_(item.price * item.qty) + '</td></tr>';
+        '</td><td style="padding:6px 12px; text-align:right;">' + price(item.price * item.qty) + '</td></tr>';
     })
     .join('');
 
@@ -715,9 +745,10 @@ function orderSummaryHtml_(orderId, data, locale) {
     '<div style="padding:24px; color:#3A2718;">' +
     '<p style="margin:0 0 6px;">' + (english ? 'Order' : 'Pedido') + ' <strong>' + orderId + '</strong></p>' +
     '<table style="width:100%; border-collapse:collapse; margin:12px 0; background:#FBF5E8; border-radius:8px;">' + rows + '</table>' +
-    '<p style="margin:4px 0;">Subtotal: <strong>' + fmtRD_(data.subtotal) + '</strong></p>' +
-    '<p style="margin:4px 0;">' + (english ? 'Delivery' : 'Entrega') + ': ' + (data.methodLabel || '') + ' — ' + (data.deliveryFeeLabel || fmtRD_(data.deliveryFee)) + '</p>' +
-    '<p style="margin:4px 0; font-size:18px;">Total: <strong>' + fmtRD_(data.total) + '</strong></p>' +
+    '<p style="margin:4px 0;">Subtotal: <strong>' + price(data.subtotal) + '</strong></p>' +
+    '<p style="margin:4px 0;">' + (english ? 'Delivery' : 'Entrega') + ': ' + (data.methodLabel || '') + ' — ' + (data.deliveryFeeLabel || price(data.deliveryFee)) + '</p>' +
+    '<p style="margin:4px 0; font-size:18px;">Total: <strong>' + price(data.total) + '</strong></p>' +
+    (quote ? '<p style="margin:4px 0; font-size:12px;">' + exchangeRateNote_(quote, locale) + '</p>' : '') +
     (data.address ? '<p style="margin:4px 0;">' + (english ? 'Address' : 'Dirección') + ': ' + data.address + '</p>' : '') +
     (data.date ? '<p style="margin:4px 0;">' + (english ? 'Date' : 'Fecha') + ': ' + data.date + '</p>' : '') +
     '<p style="margin:4px 0;">' + (english ? 'Payment' : 'Pago') + ': ' + payment + '</p>' +
@@ -754,7 +785,7 @@ function sendBusinessAlert_(orderId, data, itemsText) {
       to: CONFIG.BUSINESS_EMAIL,
       name: CONFIG.BUSINESS_NAME,
       replyTo: data.email || CONFIG.BUSINESS_EMAIL,
-      subject: '🔔 Nuevo pedido ' + orderId + ' — ' + fmtRD_(data.total) + ' — ' + (data.name || ''),
+      subject: '🔔 Nuevo pedido ' + orderId + ' — ' + fmtOrder_(data.total, getOrderExchangeRate_(data), 'es') + ' — ' + (data.name || ''),
       htmlBody:
         '<p style="font-family:sans-serif;"><strong>Nuevo pedido recibido.</strong></p>' +
         '<p style="font-family:sans-serif;">Cliente: <strong>' + (data.name || '') + '</strong><br>' +

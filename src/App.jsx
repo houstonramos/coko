@@ -10,6 +10,7 @@ import {
   slugifyCategory,
 } from './lib/catalog';
 import { fmt } from './lib/order';
+import { fetchExchangeRate } from './lib/currency';
 import {
   getProductEnglish,
   localizeCategory,
@@ -18,6 +19,7 @@ import {
   rememberLocale,
 } from './lib/i18n';
 import CartDrawer from './components/CartDrawer';
+import CurrencySelector from './components/CurrencySelector';
 
 const CATEGORY_COPY = {
   es: {
@@ -75,6 +77,18 @@ export default function App({ locale = 'es' }) {
   const [open, setOpen] = useState(false);
   const [cartNotice, setCartNotice] = useState(null);
   const [catalog, setCatalog] = useState(getInitialCatalog);
+  const [currency, setCurrency] = useState('DOP');
+  const [quote, setQuote] = useState(undefined);
+  const price = (amount) => fmt(amount, locale, currency === 'USD' ? quote : null);
+  const currencySelector = <CurrencySelector locale={locale} currency={currency} setCurrency={setCurrency} quote={quote} />;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchExchangeRate(controller.signal)
+      .then(setQuote)
+      .catch(() => { if (!controller.signal.aborted) setQuote(null); });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -106,7 +120,6 @@ export default function App({ locale = 'es' }) {
     }))
     .filter((group) => group.items.length > 0);
 
-  const firstSection = groups[0] ? `#${slugifyCategory(groups[0].name)}` : '#catalogo';
   const deliveryZones = (catalog.deliveryZones || [])
     .filter((zone) => zone.active !== false)
     .map((zone) => localizeDeliveryZone(zone, locale));
@@ -209,7 +222,7 @@ export default function App({ locale = 'es' }) {
           </h1>
           <p className="hero-lede">{copy.heroLede}</p>
           <div className="hero-ctas">
-            <a href={firstSection} className="btn-primary">{copy.orderNow}</a>
+            <a href="#catalogo" className="btn-primary">{copy.orderNow}</a>
             <a href="#experiencias" className="btn-outline">{copy.seeExperiences}</a>
           </div>
           <div className="hero-badges">
@@ -232,6 +245,7 @@ export default function App({ locale = 'es' }) {
       </section>
 
       <main id="catalogo">
+        <div className="catalog-currency">{currencySelector}</div>
         {groups.map((group, groupIndex) => (
           <CatalogSection
             key={group.id}
@@ -241,6 +255,7 @@ export default function App({ locale = 'es' }) {
             addToCart={addToCart}
             changeQty={changeQty}
             locale={locale}
+            price={price}
             copy={copy}
           />
         ))}
@@ -251,11 +266,11 @@ export default function App({ locale = 'es' }) {
           {deliveryZones.map((zone) => (
             <div className="delivery-option" key={zone.id}>
               <div className="delivery-title">{zone.name}</div>
-              <p className="delivery-price">{zone.quoteOnly ? copy.quoteRate : fmt(zone.fee, locale)}</p>
+              <p className="delivery-price">{zone.quoteOnly ? copy.quoteRate : price(zone.fee)}</p>
               <p className="delivery-desc">
                 {zone.coverage || copy.availableDelivery}
                 {zone.eta && <><br /><strong>{zone.eta}</strong></>}
-                {zone.minimum > 0 && <><br />{copy.minimumOrder}: {fmt(zone.minimum, locale)}</>}
+                {zone.minimum > 0 && <><br />{copy.minimumOrder}: {price(zone.minimum)}</>}
               </p>
             </div>
           ))}
@@ -288,6 +303,10 @@ export default function App({ locale = 'es' }) {
         resetCart={() => setCart([])}
         deliveryZones={deliveryZones}
         locale={locale}
+        currency={currency}
+        quote={quote}
+        setQuote={setQuote}
+        currencySelector={currencySelector}
       />
 
       {cartNotice && (
@@ -307,7 +326,7 @@ export default function App({ locale = 'es' }) {
   );
 }
 
-function CatalogSection({ group, groupIndex, cart, addToCart, changeQty, locale, copy: publicCopy }) {
+function CatalogSection({ group, groupIndex, cart, addToCart, changeQty, locale, price, copy: publicCopy }) {
   const slug = slugifyCategory(group.name);
   const copy = CATEGORY_COPY[locale][slug] || {
     eyebrow: publicCopy.collection,
@@ -334,6 +353,7 @@ function CatalogSection({ group, groupIndex, cart, addToCart, changeQty, locale,
             addToCart={addToCart}
             changeQty={changeQty}
             locale={locale}
+            price={price}
             copy={publicCopy}
           />
         ))}
@@ -342,7 +362,7 @@ function CatalogSection({ group, groupIndex, cart, addToCart, changeQty, locale,
   );
 }
 
-function ProductCard({ item, priority, quantity, addToCart, changeQty, locale, copy }) {
+function ProductCard({ item, priority, quantity, addToCart, changeQty, locale, price, copy }) {
   const displayItem = localizeItem(item, locale);
   const soldOut = isSoldOut(item);
   const offered = hasOffer(item);
@@ -368,8 +388,8 @@ function ProductCard({ item, priority, quantity, addToCart, changeQty, locale, c
         <p className="product-desc">{displayItem.desc}</p>
         <div className="product-foot">
           <div className="product-prices">
-            {offered && <span className="product-price-old">{fmt(item.price, locale)}</span>}
-            <span className="product-price">{fmt(itemPrice(item), locale)}</span>
+            {offered && <span className="product-price-old">{price(item.price)}</span>}
+            <span className="product-price">{price(itemPrice(item))}</span>
           </div>
           {quantity > 0 ? (
             <div className="product-quantity" aria-label={`${quantity} ${quantity === 1 ? copy.unit : copy.units} ${locale === 'en' ? 'of' : 'de'} ${displayItem.name} ${copy.inCart}`}>
